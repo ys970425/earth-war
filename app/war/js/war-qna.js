@@ -1,6 +1,6 @@
 import { search } from '../qna/qna-engine.js';
 
-const PROXY_URL = 'http://localhost:3717/api/qna';
+const PROXY_URL = null;   // 배포본: 학생 기기에서는 교사 PC의 로컬 프록시에 닿지 않아서 AI 호출을 껐어요 (sync-earth-war.mjs)
 const MAX_Q_LEN = 200;
 
 const style = document.createElement('link');
@@ -90,6 +90,7 @@ function addBadge(text) {
   answer.append(badge);
 }
 async function askAI(query) {
+  if (!PROXY_URL) return { ok: false, error: 'NETWORK' };   // 배포본: FAQ 키워드 답만 써요
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 3000);
   try {
