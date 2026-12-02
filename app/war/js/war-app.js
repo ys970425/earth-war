@@ -6,6 +6,27 @@
     market_stock: {}, sel: null, tab: null, selUnit: null, reach: null, centered: false,
     msg: null, country: null, view: 'map', deputy: null };
   const $ = s => document.querySelector(s);
+  // 이동을 다 쓴 우리 나라 병력은 지도에서 흐리게 (done 표시)
+  function markSpent() { const me = S.me?.country?.id; for (const u of S.units || []) u.done = u.country === me && (u.moves_left ?? 0) <= 0; }
+  // ===== 알림 팝업: 화면 위 가운데 큰 글씨, 3초 뒤 사라지고 누르면 닫혀요. 노랑=규칙, 빨강=연결·서버 문제 =====
+  let toastTimer = 0;
+  function toast(msg, kind) {
+    if (!msg) return;
+    let el = document.getElementById('war-toast');
+    if (!el) {
+      el = document.createElement('div'); el.id = 'war-toast'; el.setAttribute('role', 'alert');
+      el.addEventListener('click', () => { el.hidden = true; });
+      document.body.append(el);
+    }
+    el.className = 'war-toast ' + (kind === 'net' ? 'net' : 'rule');
+    el.textContent = msg; el.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 3000);
+  }
+  // 오류가 규칙 때문인지(노랑) 연결·서버 문제인지(빨강) 나눠요
+  const isNetErr = e => !e || e.message === 'timeout' || /^접속에 실패/.test(e.message || '') || ((!e.code || e.code === 'ERROR') && /^[A-Za-z0-9 .,:;'"()\-_[\]\/{}]+$/.test(e.message || 'x'));
+  const errMsg = e => isNetErr(e) ? '연결이 느려요. 잠시 뒤 다시 눌러 주세요' : friendly(e);
+  const errKind = e => isNetErr(e) ? 'net' : 'rule';
+  window.WarToast = toast;
   let turnTimer = 0;
 
   const ROLE_COLORS = { chief: '#D4A400', engineer: '#3A6B2F', army: '#7A1A1A', navy: '#1A4F7A', air: '#283593' };
@@ -164,7 +185,7 @@
     if (S.pickBusy) return;
     S.pickMsg = null; S.pickLost = null; S.pickBusy = { role, release: true }; renderView();
     try { await WarAPI.rpc('war_release_role', { p_role: role }); }
-    catch (e) { console.error(e); if (!PICK_LOST.has(e.code)) S.pickMsg = friendly(e); }
+    catch (e) { console.error(e); if (!PICK_LOST.has(e.code)) toast(errMsg(e), errKind(e)); }
     await refreshMe(); S.picking = true; S.pickBusy = null;
     renderRoleBar(); renderNav(); renderView();
   }
@@ -175,7 +196,7 @@
     catch (e) {
       console.error(e);
       if (e.code === 'ROLE_TAKEN') S.pickLost = role;
-      else if (!PICK_LOST.has(e.code)) S.pickMsg = friendly(e);
+      else if (!PICK_LOST.has(e.code)) toast(errMsg(e), errKind(e));
       await refreshMe(); S.pickBusy = null; renderRoleBar(); renderNav(); renderView(); return;
     }
     await refreshMe(); S.pickBusy = null;
@@ -351,12 +372,13 @@
       clearUnit();
       act('war_move', { p_unit: sel.id, p_path: path }, { ok: r => {
         const u = S.units.find(x => x.id === sel.id);
-        if (u) { u.tile = r.tile; u.moves_left = r.moves_left; S.map?.setData({ units: S.units }); }
+        if (u) { u.tile = r.tile; u.moves_left = r.moves_left; markSpent(); S.map?.setData({ units: S.units }); }
         markMoveMission(sel, path, r);
       } });
       return;
     }
     if (sel && S.attacks && S.attacks.has(id)) { showAttackPreview(sel, id); return; }
+    if (tryOpenBuildModal(id)) return;
     const mine = S.units.find(u => u.tile === id && W.isMyUnit(u, S.me.country.id, actingRole()));
     if (mine) { selectUnit(mine); return; }
     S.sel = S.sel === id ? null : id;
@@ -382,7 +404,7 @@
       const units = S.units.filter(u => W.isMyUnit(u, S.me.country.id, role) && (u.kind === 'worker' || u.kind === 'scout'));
       body.append(h('div', { class: 'panel-title' }, '공병 병력', h('small', {}, units.length + '부대')));
       body.append(units.length ? h('div', { class: 'war-units-list' }, units.map(u =>
-        h('button', { class: 'war-unit-row' + (S.selUnit === u.id ? ' on' : ''), onclick: () => selectUnit(u) },
+        h('button', { class: 'war-unit-row' + (S.selUnit === u.id ? ' on' : '') + ((u.moves_left ?? 0) <= 0 ? ' spent' : ''), onclick: () => selectUnit(u) },
           h('b', {}, kindLabel(u.kind)), h('span', {}, '체력 ' + u.hp),
           h('span', { class: 'muted' }, '남은 이동 ' + (u.moves_left ?? 0)))))
         : h('p', { class: 'muted' }, '노동자·정찰병이 없어요.'));
@@ -390,7 +412,7 @@
       const list = S.units.filter(u => W.isMyUnit(u, S.me.country.id, role) && COMBAT_KINDS.includes(u.kind));
       body.append(h('div', { class: 'panel-title' }, '내 병력', h('small', {}, list.length + '부대 · 눌러서 이동')));
       body.append(list.length ? h('div', { class: 'war-units-list' }, list.map(u =>
-        h('button', { class: 'war-unit-row' + (S.selUnit === u.id ? ' on' : ''), onclick: () => selectUnit(u) },
+        h('button', { class: 'war-unit-row' + (S.selUnit === u.id ? ' on' : '') + ((u.moves_left ?? 0) <= 0 ? ' spent' : ''), onclick: () => selectUnit(u) },
           h('b', {}, kindLabel(u.kind)), h('span', {}, '체력 ' + u.hp),
           h('span', { class: 'muted' }, '남은 이동 ' + (u.moves_left ?? 0)))))
         : h('p', { class: 'muted' }, '내가 조종하는 병력이 없어요.'));
@@ -405,7 +427,6 @@
       }
     }
     side.append(body);
-    if (S.msg) side.append(h('div', { class: 'war-msg' }, S.msg));
   }
 
   // ================= 헬퍼 =================
@@ -417,8 +438,15 @@
       h('span', { class: 'res-qty' }, String(qty ?? 0)),
       h('span', { class: 'res-name' }, '코인'));
   }
+  // 자원 그림: 무역 앱 그림을 그대로 써요 (없으면 이모지)
+  function resIcon(k) {
+    const img = h('img', { class: 'res-img', src: '../trade/assets/small/res/' + k + '.png', alt: '', width: 22, height: 22 });
+    img.addEventListener('error', () => img.replaceWith(h('span', { class: 'res-emoji' }, ITEM_ICONS[k] || '📦')));
+    return img;
+  }
   function resTile(k, qty) {
     return h('div', { class: 'war-res-tile' },
+      resIcon(k),
       h('span', { class: 'res-qty' }, String(qty)),
       h('span', { class: 'res-name' }, itemName(k)));
   }
@@ -462,6 +490,16 @@
     if (value != null) el.value = value;
     return el;
   }
+  // 드롭다운 대신 누르는 버튼 묶음 (무역 앱처럼). el.value 로 지금 고른 값을 읽어요. onChange 를 주면 고를 때 불러요.
+  function chipSelect(id, entries, value, onChange) {
+    const el = h('div', { id, class: 'chip-select', role: 'group', 'aria-label': id });
+    el.value = value != null ? String(value) : (entries[0] ? String(entries[0][0]) : '');
+    const draw = () => el.replaceChildren(...entries.map(([key, name, icon]) => h('button', { type: 'button', 'data-value': String(key),
+      class: 'chip-btn' + (String(key) === el.value ? ' on' : ''), onclick: () => { el.value = String(key); draw(); onChange && onChange(el.value); } },
+      icon ? [icon, ' ' + name] : name)));
+    draw();
+    return el;
+  }
   // ===== 행동 잠금 (렉 대비) =====
   // 모든 행동 버튼은 답이 올 때까지 잠가요(중복 클릭 무시). 성공하면 바뀐 부분만 바로 다시 받고,
   // 실패하면 알림 창 없이 화면에 짧은 안내를 보이고, 내 화면이 옛 상태였을 수 있으니 조용히 최신으로 고쳐요.
@@ -477,17 +515,17 @@
     setActing(true);
     let r = null;
     try {
-      r = await WarAPI.rpc(fn, args); S.msg = null;
+      r = await WarAPI.rpc(fn, args);
       if (opts.ok) opts.ok(r);
       if (opts.mission) mark(opts.mission);
-    } catch (e) { console.error(e); S.msg = friendly(e); r = null; }
+    } catch (e) { console.error(e); toast(errMsg(e), errKind(e)); r = null; }
     try { applyPoll(await WarAPI.pollNow()); } catch (e) { console.error(e); }
     setActing(false);
-    renderTabs();
+    renderTabs(); renderModal();
     return r;
   }
   function economyAction(fn, args, mission) { return act(fn, args, { mission }); }
-  function appendMsg(wrap) { if (S.msg) wrap.append(h('div', { class: 'war-msg' }, S.msg)); }
+  function appendMsg() { }
 
   // ================= 역할별 콘텐츠 =================
   function renderProduction(body, role) {
@@ -497,9 +535,9 @@
     if (!cities.length) { body.append(h('p', {}, '생산할 수 있는 도시가 없어요')); return; }
     const city = cities.find(c => c.id === S.produceCity) || cities[0]; S.produceCity = city.id;
     const busy = city.produced_turn === turn;
-    body.append(h('label', {}, '도시 선택 ', selectBox('produce-city', cities.map(c =>
+    body.append(h('div', { class: 'panel-title' }, '도시 고르기'), chipSelect('produce-city', cities.map(c =>
       [c.id, (c.produced_turn === turn ? '🔒 ' : '') + (c.name || c.id)]), city.id,
-      e => { S.produceCity = e.target.value; renderTabs(); })));
+      v => { S.produceCity = v; renderTabs(); }));
     const country = S.poll?.country || {}, wallet = country.wallets?.[role] || {};
     body.append(h('p', {}, '내 재고: ' + costText(wallet)));
     const defs = Object.entries(W.UNITS).filter(([k, d]) =>
@@ -531,41 +569,20 @@
       [false, 'budget-give', '나눠 주기', '나눠 주기', 'p_to_role'],
       [true,  'budget-take', '돌려받기',  '돌려받기',  'p_from_role'],
     ]) {
-      const role = selectBox(prefix + '-role', roles.map(r => [r.key, r.name]));
-      const item = selectBox(prefix + '-item', ['coin', ...Object.keys(R.ITEMS)].map(k => [k, itemName(k)]));
+      const role = chipSelect(prefix + '-role', roles.map(r => [r.key, r.name]));
+      const item = chipSelect(prefix + '-item', ['coin', ...Object.keys(R.ITEMS)].map(k => [k, itemName(k), k === 'coin' ? '🪙' : resIcon(k)]));
       const qty  = h('input', { id: prefix + '-qty', 'aria-label': '양', type: 'number', min: 1, step: 1, value: 1 });
       body.append(h('div', { class: 'panel-title' }, titleTxt),
-        h('div', { class: 'row' }, role, item, qty,
-          h('button', { onclick: () => {
+        h('div', { class: 'war-budget-form' }, h('small', { class: 'muted' }, '누구에게'), role, h('small', { class: 'muted' }, '무엇을'), item,
+          h('div', { class: 'row' }, h('span', {}, '양'), qty,
+          h('button', { class: 'primary', onclick: () => {
             const n = Number(qty.value);
-            if (!Number.isSafeInteger(n) || n <= 0) { S.msg = '양은 0보다 큰 정수로 써 주세요'; renderTabs(); return; }
+            if (!Number.isSafeInteger(n) || n <= 0) { toast('양은 0보다 큰 정수로 써 주세요'); return; }
             economyAction(take ? 'war_budget_take' : 'war_budget_give',
               { [rparam]: role.value, p_item: item.value, p_qty: n },
               take ? null : 'chief_budget');
-          } }, btnTxt)));
+          } }, btnTxt))));
     }
-  }
-  function renderBuildings(body) {
-    const cities = S.cities.filter(c => c.country === S.me.country.id);
-    if (!cities.length) { body.append(h('p', {}, '우리 도시가 없어요')); return; }
-    const city = cities.find(c => c.id === S.buildCity) || cities[0]; S.buildCity = city.id;
-    body.append(h('label', {}, '도시 선택 ', selectBox('build-city', cities.map(c => [c.id, c.name || c.id]), city.id,
-      e => { S.buildCity = e.target.value; renderTabs(); })),
-      h('h3', {}, (city.name || city.id) + '의 건물'),
-      h('p', {}, '현재 건물: ' + ((city.buildings || []).map(facName).join(', ') || '없음')));
-    for (const f of S.poll?.country?.facilities || []) if (f.city === city.id)
-      body.append(h('p', {}, facName(f.kind) + (f.ruined ? ' (파괴됨)' : ' (정상)')));
-    const category = S.buildCategory || 'BUILDINGS';
-    const defs = R[category], kind = defs[S.buildKind] ? S.buildKind : Object.keys(defs)[0]; S.buildKind = kind;
-    let cost = defs[kind].cost || defs[kind].build;
-    if (category === 'FACTORIES' && R.SPECIALTY[S.me.country.type]?.factory === kind) cost = R.SPECIALTY_BUILD;
-    body.append(h('h3', {}, '짓기'),
-      selectBox('build-category', [['BUILDINGS', '기본 건물'], ['FACTORIES', '공장'], ['ADVANCED', '고등 건물']], category,
-        e => { S.buildCategory = e.target.value; S.buildKind = null; renderTabs(); }),
-      selectBox('build-kind', Object.entries(defs).map(([k, d]) => [k, d.name]), kind,
-        e => { S.buildKind = e.target.value; renderTabs(); }),
-      h('p', {}, '필요한 것: ' + costText(cost)),
-      h('button', { onclick: () => economyAction('war_city_build', { p_city: city.id, p_kind: kind }, 'eng_build') }, '짓기'));
   }
   function repairCost(f) {
     const type = S.me.countries.find(c => c.id === f.origin_country)?.type;
@@ -575,27 +592,134 @@
     if (specialty && R.STRAT_OF[type]) cost[R.STRAT_OF[type]] = (cost[R.STRAT_OF[type]] || 0) + 1;
     return cost;
   }
-  function renderRepairs(body) {
-    const workers = S.units.filter(u => u.kind === 'worker' && W.isMyUnit(u, S.me.country.id, 'engineer'));
-    const selected = workers.find(u => u.id === S.repairWorker) || workers[0]; S.repairWorker = selected?.id;
-    body.append(h('h3', {}, '수리 가능한 시설 목록'), h('label', {}, '노동자를 고르세요 ',
-      selectBox('repair-worker', workers.map(u => [u.id, '노동자 ' + u.id + ' (칸 ' + u.tile + ')']), selected?.id,
-        e => { S.repairWorker = Number(e.target.value); renderTabs(); })));
-    if (!workers.length) body.append(h('p', {}, '공병 노동자가 없어요'));
-    const tileNames = { farm: '농장', quarry: '채석장', lumber: '벌목장', mine: '광산', oilwell: '유정', plantation: '농원' };
-    const repairRow = (text, target, tile, cost) => h('div', {},
-      h('p', {}, text + ' (파괴됨) · 필요한 것: ' + costText(cost)),
-      h('button', { disabled: !selected || selected.tile !== tile || selected.moves_left <= 0 || null,
-        onclick: () => economyAction('war_repair', { p_unit: S.repairWorker, p_target: target }, 'eng_repair') }, '수리하기'));
-    body.append(h('h3', {}, '파괴된 타일 시설'));
-    for (const [id, t] of S.tiles) if (t.owner === S.me.country.id && t.imp_ruined)
-      body.append(repairRow('칸 ' + id + ' - ' + (tileNames[t.imp] || t.imp), 'tile:' + id, id,
-        { coin: { farm: 5, quarry: 5, lumber: 5, mine: 8, oilwell: 8, plantation: 10 }[t.imp] }));
-    body.append(h('h3', {}, '파괴된 도시 시설'));
-    for (const f of S.poll?.country?.facilities || []) if (f.ruined) {
-      const city = S.cities.find(c => c.id === f.city && c.country === S.me.country.id);
-      if (city) body.append(repairRow(f.city + ' ' + facName(f.kind), 'city:' + f.city + ':' + f.kind, city.tile, repairCost(f)));
+
+  // ===== 건설·수리 팝업 (무역 앱처럼: 도시/부서진 칸을 누르면 팝업에서 바로) =====
+  const BLD_ART = { market: 'market', barracks: 'barracks', harbor: 'harbor', granary: 'granary', plaza: 'plaza',
+    steelworks: 'steelworks', refinery: 'refinery', chipfab: 'chipfab', textilemill: 'textilemill', rubberplant: 'rubberplant', workshop: 'goldsmith',
+    industrial: 'shipyard', electronics: 'market2', theater: 'palace', netcenter: 'lab', satcenter: 'airfield', arsenal: 'barracks2',
+    commtower: 'commtower', broadcast: 'broadcast', nuclearplant: 'nuclearplant', aircraft: 'aircraft' };
+  const IMP_NAME = { farm: '농장', quarry: '채석장', lumber: '벌목장', mine: '광산', oilwell: '유정', plantation: '농원' };
+  const IMP_COST = { farm: 5, quarry: 5, lumber: 5, mine: 8, oilwell: 8, plantation: 10 };
+  const bldImg = k => BLD_ART[k] ? h('img', { class: 'bld-img', src: '../trade/assets/small/bld/' + BLD_ART[k] + '.png', alt: '' }) : h('span', { class: 'bld-img bld-emoji' }, '🏛');
+  // 공병이 쓰는 지갑 (서버와 같은 규칙: 공병 역할이 있으면 공병 지갑, 의장만이면 국고)
+  function buildWallet() {
+    const c = S.poll?.country || {};
+    if (myRoles().includes('engineer') || !myRoles().includes('chief')) return c.wallets?.engineer || {};
+    return { ...(c.inventory || {}), coin: c.coin ?? 0 };
+  }
+  function costChips(cost, wallet) {
+    return h('div', { class: 'cost-chips' }, Object.entries(cost || {}).map(([k, n]) => {
+      const have = k === 'coin' ? (wallet.coin ?? 0) : (wallet[k] ?? 0);
+      return h('span', { class: 'cost-chip' + (have < n ? ' lack' : '') }, k === 'coin' ? '🪙' : resIcon(k), ' ' + itemName(k) + ' ' + n,
+        h('small', {}, ' (' + have + ')'));
+    }));
+  }
+  function hasTech(k) { return !k || (S.poll?.country?.techs || []).includes(k); }
+  function techName(k) { return (R.TECH_TREE && R.TECH_TREE[k] && R.TECH_TREE[k].name) || k; }
+  function repairLeft() {
+    const workers = S.units.filter(u => u.kind === 'worker' && u.country === S.me.country.id).length;
+    const c = S.poll?.country || {}, turn = S.game?.turn ?? S.poll?.game?.turn;
+    const used = c.repairs_turn === turn ? (c.repairs_used || 0) : 0;
+    return { workers, used, left: Math.max(0, workers - used) };
+  }
+  function repairBadge() {
+    const r = repairLeft();
+    return h('div', { class: 'repair-left' + (r.left <= 0 ? ' none' : '') }, '🔧 이번 턴 수리 남은 횟수 ',
+      h('b', {}, r.left + ' / ' + r.workers), h('small', {}, ' (노동자 한 명이 한 곳)'));
+  }
+  const ruinedFacilities = cityId => (S.poll?.country?.facilities || []).filter(f => f.ruined && f.city === cityId);
+  const ruinedTiles = () => [...S.tiles].filter(([, tl]) => tl.owner === S.me.country.id && tl.imp_ruined).map(([id, tl]) => ({ id, imp: tl.imp }));
+  function repairItem(label, target, cost) {
+    const r = repairLeft(), wallet = buildWallet();
+    const lack = Object.entries(cost || {}).some(([k, n]) => (k === 'coin' ? (wallet.coin ?? 0) : (wallet[k] ?? 0)) < n);
+    return h('div', { class: 'repair-item' }, h('div', {}, h('b', {}, '🔧 ' + label + ' (파괴됨)'), costChips(cost, wallet)),
+      h('button', { class: 'primary', disabled: r.left <= 0 || lack ? '' : null,
+        onclick: () => act('war_repair_here', { p_target: target }, { mission: 'eng_repair' }) },
+        r.left <= 0 ? '횟수 없음' : lack ? '재료 부족' : '수리'));
+  }
+  function modalShell(title, kids) {
+    return h('div', { class: 'war-modal-back', onclick: e => { if (e.target === e.currentTarget) closeModal(); } },
+      h('div', { class: 'war-modal', role: 'dialog' },
+        h('div', { class: 'war-modal-head' }, h('b', {}, title), h('button', { class: 'small', 'aria-label': '닫기', onclick: closeModal }, '✕')),
+        h('div', { class: 'war-modal-body' }, kids)));
+  }
+  function closeModal() { S.modal = null; document.getElementById('war-modal')?.remove(); }
+  function renderModal() {
+    const old = document.getElementById('war-modal'), keep = old?.querySelector('.war-modal-body')?.scrollTop || 0;
+    old?.remove();
+    if (!S.modal) return;
+    const wrap = h('div', { id: 'war-modal' });
+    const my = S.me.country.id;
+    if (S.modal.type === 'city') {
+      const city = S.cities.find(c => c.id === S.modal.id && c.country === my);
+      if (!city) { S.modal = null; return; }
+      const wallet = buildWallet(), kids = [];
+      const here = S.units.filter(u => u.tile === city.tile && W.isMyUnit(u, my, actingRole()));
+      if (here.length) kids.push(h('div', { class: 'row' }, h('small', { class: 'muted' }, '이 칸의 병력: '),
+        here.map(u => h('button', { class: 'small', onclick: () => { closeModal(); selectUnit(u); } }, kindLabel(u.kind)))));
+      const built = [...(city.buildings || []), ...(S.poll?.country?.facilities || []).filter(f => f.city === city.id).map(f => f.kind)];
+      kids.push(h('p', { class: 'muted' }, '지금 있는 건물: ' + (built.map(facName).join(', ') || '없음')));
+      const ruined = ruinedFacilities(city.id);
+      if (ruined.length) kids.push(h('div', { class: 'modal-sec' }, h('h3', {}, '부서진 건물'), repairBadge(),
+        ruined.map(f => repairItem(facName(f.kind), 'city:' + city.id + ':' + f.kind, repairCost(f)))));
+      for (const [cat, title] of [['BUILDINGS', '기본 건물'], ['FACTORIES', '공장'], ['ADVANCED', '고등 건물']]) {
+        const cards = Object.entries(R[cat]).map(([k, d]) => {
+          let cost = d.cost || d.build;
+          if (cat === 'FACTORIES' && R.SPECIALTY[S.me.country.type]?.factory === k) cost = R.SPECIALTY_BUILD;
+          const have = built.includes(k);
+          const why = have ? '이미 있어요' : (k === 'harbor' && !city.sea) ? '바닷가 도시만' : !hasTech(d.tech) ? '먼저 배울 기술: ' + techName(d.tech)
+            : Object.entries(cost).some(([i, n]) => (i === 'coin' ? (wallet.coin ?? 0) : (wallet[i] ?? 0)) < n) ? '재료 부족' : '';
+          return h('div', { class: 'bld-card' + (have ? ' have' : '') + (why && !have ? ' locked' : '') },
+            bldImg(k), h('div', { class: 'bld-info' }, h('b', {}, d.name), h('small', { class: 'muted' }, d.effect || (d.input ? itemName(d.input) + ' → ' + itemName(d.output) : '')),
+              costChips(cost, wallet)),
+            h('button', { class: 'primary', disabled: why ? '' : null,
+              onclick: () => act('war_city_build', { p_city: city.id, p_kind: k }, { mission: 'eng_build' }) }, why || '짓기'));
+        });
+        kids.push(h('div', { class: 'modal-sec' }, h('h3', {}, title), h('div', { class: 'bld-list' }, cards)));
+      }
+      wrap.append(modalShell('🏗 ' + (city.name || city.id) + ' — 건물 짓기', kids));
+    } else if (S.modal.type === 'tile') {
+      const tl = S.tiles.get(S.modal.id);
+      if (!tl || !tl.imp_ruined || tl.owner !== my) { S.modal = null; return; }
+      const here = S.units.filter(u => u.tile === S.modal.id && W.isMyUnit(u, my, actingRole()));
+      wrap.append(modalShell('🔧 ' + (IMP_NAME[tl.imp] || tl.imp) + ' 수리', [
+        here.length ? h('div', { class: 'row' }, h('small', { class: 'muted' }, '이 칸의 병력: '),
+          here.map(u => h('button', { class: 'small', onclick: () => { closeModal(); selectUnit(u); } }, kindLabel(u.kind)))) : null,
+        repairBadge(), repairItem('칸 ' + S.modal.id + ' ' + (IMP_NAME[tl.imp] || tl.imp), 'tile:' + S.modal.id, { coin: IMP_COST[tl.imp] })]));
     }
+    document.body.append(wrap);
+    const nb = wrap.querySelector('.war-modal-body'); if (nb && keep) nb.scrollTop = keep;
+  }
+  function openCityModal(id) { S.modal = { type: 'city', id }; renderModal(); }
+  function openTileModal(id) { S.modal = { type: 'tile', id }; renderModal(); }
+  // 공병·의장이 도시나 부서진 칸을 누르면 팝업
+  function tryOpenBuildModal(id) {
+    const role = actingRole();
+    if (role !== 'engineer' && role !== 'chief') return false;
+    const city = S.cities.find(c => c.tile === id && c.country === S.me.country.id);
+    if (city) { openCityModal(city.id); return true; }
+    const tl = S.tiles.get(id);
+    if (tl && tl.imp_ruined && tl.owner === S.me.country.id) { openTileModal(id); return true; }
+    return false;
+  }
+  // 건물·수리 탭: 드롭다운 없이 도시 카드·부서진 곳 카드 (눌러서 팝업)
+  function renderBuildings(body) {
+    const cities = S.cities.filter(c => c.country === S.me.country.id);
+    if (!cities.length) { body.append(h('p', {}, '우리 도시가 없어요')); return; }
+    body.append(h('p', { class: 'muted' }, '도시를 누르면 지을 수 있는 건물이 나와요. 지도에서 도시를 눌러도 돼요.'),
+      h('div', { class: 'bld-city-list' }, cities.map(c => h('button', { class: 'bld-city', onclick: () => openCityModal(c.id) },
+        h('b', {}, '🏙 ' + (c.name || c.id)),
+        h('small', { class: 'muted' }, [...(c.buildings || []), ...(S.poll?.country?.facilities || []).filter(f => f.city === c.id).map(f => f.kind)].map(facName).join(', ') || '건물 없음')))));
+  }
+  function renderRepairs(body) {
+    body.append(repairBadge());
+    const items = [];
+    for (const f of (S.poll?.country?.facilities || []).filter(x => x.ruined)) {
+      const city = S.cities.find(c => c.id === f.city && c.country === S.me.country.id);
+      if (city) items.push(repairItem((city.name || f.city) + ' ' + facName(f.kind), 'city:' + f.city + ':' + f.kind, repairCost(f)));
+    }
+    for (const tl of ruinedTiles()) items.push(repairItem('칸 ' + tl.id + ' ' + (IMP_NAME[tl.imp] || tl.imp), 'tile:' + tl.id, { coin: IMP_COST[tl.imp] }));
+    body.append(...(items.length ? items : [h('p', { class: 'muted' }, '부서진 곳이 없어요. 👍')]));
   }
   function renderMarket(body) {
     const country = S.poll?.country || {};
@@ -682,7 +806,7 @@
         if (wars.has(other)) return;
         const give = { [giveSel.value]: +giveQty.value || 1 }, want = { [wantSel.value]: +wantQty.value || 1 };
         if (!giveSel.value || give[giveSel.value] > (wallet[giveSel.value] || 0)) {
-          S.msg = '재고에 그 물건이 부족해요'; renderTabs(); return;
+          toast('재고에 그 물건이 부족해요'); return;
         }
         diplomacyAction('war_trade_propose', { p_other: other, p_give: give, p_want: want });
       } }, '무역 제안')));
@@ -769,7 +893,7 @@
     const summaryItems = h('span', { class: 'war-summary-items' }, '아무것도 안 골랐어요');
     const reqBtn = h('button', { class: 'primary', disabled: '', onclick: () => {
       const items = picker.getSelected();
-      if (!Object.keys(items).length) { S.msg = '요청할 것을 골라요'; renderView(); return; }
+      if (!Object.keys(items).length) { toast('요청할 것을 골라요'); return; }
       economyAction('war_budget_request', { p_items: items, p_note: reason }, null);
     } }, '요청하기');
     body.append(h('div', { class: 'war-summary-bar' },
@@ -818,7 +942,7 @@
     body.append(h('div', { class: 'panel-title' }, '내 부대', h('small', {}, list.length + '부대 · 눌러서 지도로')));
     if (list.length) {
       body.append(h('div', { class: 'war-units-list' }, list.map(u =>
-        h('button', { class: 'war-unit-row' + (S.selUnit === u.id ? ' on' : ''),
+        h('button', { class: 'war-unit-row' + (S.selUnit === u.id ? ' on' : '') + ((u.moves_left ?? 0) <= 0 ? ' spent' : ''),
           onclick: () => { goView('map'); setTimeout(() => selectUnit(u), 50); } },
           h('b', {}, kindLabel(u.kind)), h('span', {}, '체력 ' + u.hp),
           h('span', { class: 'muted' }, '남은 이동 ' + (u.moves_left ?? 0))))));
@@ -892,20 +1016,20 @@
     }
     for (const it of list) {
       const inv = Object.entries(it.inventory || {}).map(([k, v]) =>
-        h('span', { class: 'war-chip' }, (ITEM_ICONS[k] || '') + ' ' + k + ' ' + v));
+        h('span', { class: 'war-chip' }, resIcon(k), ' ' + itemName(k) + ' ' + v));
       const wallets = Object.entries(it.wallets || {}).map(([role, w]) => {
         const name = (ALL_ROLES.find(r => r.key === role) || {}).name || role;
         const items = Object.entries(w || {}).filter(([, v]) => +v !== 0)
-          .map(([k, v]) => (ITEM_ICONS[k] || '') + k + ' ' + v).join(' ');
-        return h('div', { class: 'war-row' }, h('small', { class: 'muted' }, name), h('span', {}, items || '—'));
+          .map(([k, v]) => h('span', { class: 'war-chip' }, resIcon(k), ' ' + itemName(k) + ' ' + v));
+        return h('div', { class: 'war-row' }, h('small', { class: 'muted' }, name), h('span', {}, items.length ? items : '—'));
       });
       const cityRows = (it.cities || []).map(c => h('button', { class: 'war-unit-row',
         onclick: () => { goView('map'); setTimeout(() => S.map && S.map.centerOn(c.tile, 0.6), 60); } },
         h('b', {}, c.name), h('span', { class: 'muted' },
-          (c.facilities || []).map(f => (f.class === 'advanced' ? '고등:' : '공장:') + f.kind + (f.ruined ? '(파괴)' : '')).join(' ') || '시설 없음')));
+          (c.facilities || []).map(f => (f.class === 'advanced' ? '고등: ' : '공장: ') + facName(f.kind) + (f.ruined ? '(파괴)' : '')).join(' · ') || '시설 없음')));
       wrap.append(h('div', { class: 'panel' },
         h('div', { class: 'panel-title' },
-          h('i', { class: 'war-dot', style: { background: it.color || '#888' } }), ' ' + (it.name || it.target + '번 나라') +
+          h('i', { class: 'war-dot', style: { background: it.color || '#888' } }), ' ' + (it.name || it.target + '번 나라'),
           h('small', {}, ' ' + it.seen_turn + '턴에 본 정보')),
         h('div', { class: 'war-row' }, h('small', { class: 'muted' }, '국고'),
           h('span', {}, '🪙 ' + (it.coin ?? '-') + (inv.length ? ' · ' : '')), inv),
@@ -1115,19 +1239,20 @@
     if (data.markets) { S.markets = data.markets; if (S.map) S.map.setData({ markets: S.markets }); }
     if (data.market_stock) S.market_stock = data.market_stock;
     if (data.units) {
-      S.units = data.units;
+      S.units = data.units; markSpent();
       if (S.map) S.map.setData({ units: S.units });
       if (S.selUnit && !S.units.some(u => u.id === S.selUnit)) clearUnit();
     }
     if (data.cities) { S.cities = data.cities; if (S.map) S.map.setData({ cities: S.cities }); }
     if (!S.centered && S.map && S.cities.length) { S.centered = true; goCapital(); }
     if (data.game) { S.game = data.game; renderRoleBar(); renderNav(); }
-    if (data.market_stock || data.markets || data.diplomacy || data.offers || data.game) renderTabs();
+    if (data.market_stock || data.markets || data.diplomacy || data.offers || data.game || data.units) renderTabs();
     if (data.country) {
       if (data.country.roles) { S.meCountryRoles = data.country.roles; S.me.roles = data.country.roles; renderRoleBar(); if (pickerOn()) renderView(); }
       if (data.country.coin != null) S.country = data.country;
       renderTabs();
     }
+    if (S.modal && (data.country || data.cities || data.map)) renderModal();
   }
 
   // 미리보기(가짜 DB) 화면 시험에서만 지도를 들여다볼 수 있게 (진짜 서버 모드에서는 만들지 않아요)

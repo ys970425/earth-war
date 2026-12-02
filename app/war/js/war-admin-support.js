@@ -6,7 +6,7 @@
 (function () {
   const R = window.RULES || {};
   const KIND_NAME = { market: '시장 구매', trade: '나라 간 무역', budget: '예산', move: '병력 이동', transfer: '지휘권',
-    attack: '공격', produce: '생산', support: '교사 지원' };
+    attack: '공격', produce: '생산', repair: '수리', support: '교사 지원' };
   const BRANCH_NAME = { army: '육군', navy: '해군', air: '공군', civil: '공병' };
   const ROLE_NAME = { chief: '의장', engineer: '공병', army: '육군', navy: '해군', air: '공군' };
   let ui = null, visible = false, timer = 0, busy = false, logBusy = false;

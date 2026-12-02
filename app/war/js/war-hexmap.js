@@ -330,9 +330,9 @@
           ctx.save(); ctx.strokeStyle = '#FFE07A'; ctx.lineWidth = 5; ctx.shadowColor = '#FFE07A'; ctx.shadowBlur = 18 * pl; ctx.beginPath(); ctx.ellipse(px, py, 30, 12, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
           ctx.save(); ctx.shadowColor = '#FFF0B8'; ctx.shadowBlur = 22 * pl; drawImgBottom(IMG[key], px, py, big + 6); ctx.restore();
         } else {
-          if (u.done) ctx.globalAlpha = 0.55;
+          if (u.done) { ctx.globalAlpha = 0.55; ctx.filter = 'grayscale(1)'; }
           drawImgBottom(IMG[key], px, py, big);
-          ctx.globalAlpha = 1;
+          ctx.globalAlpha = 1; ctx.filter = 'none';
         }
         if (u.hp != null && u.hp < 100) hpBar(px - 18, py + 6, 36, 5, u.hp / 100);
         if (u.n > 1) {
