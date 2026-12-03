@@ -108,7 +108,7 @@
   W.POLL_MS = 4000;                               // 화면 확인 주기 (3~5초)
   W.CAPITAL = { def: 20, hp: 200 };               // 수도 방어·체력
   W.REPAIR = { costMult: 0.5, specialtyExtra: 1 };// 수리 비용 = 처음 짓는 비용의 절반, 특산 공장은 특산 1개 더
-  W.SHIELD_TURNS = 3;                             // 도시를 잃으면 3턴 보호막
+  W.SHIELD_TURNS = 0;                             // 보호막 없음 (2026-12-03 수업 중 선생님 요청으로 끔. 예전: 도시를 잃으면 3턴 보호막)
   W.MAX_CITY_LOSS = 2;                            // 한 나라가 잃을 수 있는 도시 최대 2곳
   W.PEACE_TURNS = 3;                              // 평화 뒤 3턴 동안 재선포 금지
 
