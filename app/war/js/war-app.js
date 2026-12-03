@@ -783,7 +783,10 @@
   function renderTrade(body) {
     const mine = S.me.country.id;
     const name  = id => S.me.countries.find(c => c.id === id)?.name || id + '번 나라';
-    const wallet = S.poll?.country?.wallets?.chief || {};
+    // 줄 수 있는 물건 = 합참의장 지갑 + 나라 재고 (서버도 둘을 합쳐서 셈)
+    const chiefW = S.poll?.country?.wallets?.chief || {}, inv = S.poll?.country?.inventory || {};
+    const wallet = {};
+    for (const [k, n] of [...Object.entries(chiefW), ...Object.entries(inv)]) if (k !== 'coin') wallet[k] = (wallet[k] || 0) + (+n || 0);
     const myItems = Object.keys(wallet).filter(k => wallet[k] > 0);
     const allItems = Object.keys(R.ITEMS);
     const iLabel   = k => (R.ITEMS[k] || {}).name || k;
@@ -791,7 +794,8 @@
     const others = S.me.countries.filter(c => c.id !== mine);
     const toSel   = h('select', {}, others.map(c => h('option', { value: c.id, disabled: wars.has(c.id) ? '' : null },
       name(c.id) + (wars.has(c.id) ? ' (전쟁 중)' : ''))));
-    const giveSel = h('select', {}, myItems.map(k => h('option', { value: k }, iLabel(k))));
+    const giveSel = h('select', {}, myItems.length ? myItems.map(k => h('option', { value: k }, iLabel(k) + ' (' + wallet[k] + '개)'))
+      : [h('option', { value: '' }, '재고에 줄 물건이 없어요')]);
     const giveQty = h('input', { type: 'number', min: 1, value: 1, style: { width: '70px' } });
     const wantSel = h('select', {}, allItems.map(k => h('option', { value: k }, iLabel(k))));
     const wantQty = h('input', { type: 'number', min: 1, value: 1, style: { width: '70px' } });
