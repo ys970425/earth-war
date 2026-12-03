@@ -545,15 +545,21 @@
     body.append(h('table', {}, h('thead', {}, h('tr', {}, ['종류', '공격', '이동', '필요한 것', '생산'].map(t => h('th', {}, t)))),
       h('tbody', {}, defs.map(([kind, def]) => {
         const needs = def.boss ? R.BOSS_UNIT[S.me.country.type]?.needs || [] : [];
-        const locked = busy || S.game?.paused || S.economyBusy ||
-          Object.entries(def.cost || {}).some(([k, n]) => (wallet[k] || 0) < n) ||
-          needs.some(k => (country.inventory?.[k] || 0) < 1);
+        // 특수 부대는 비용 대신 「나라 재고에 특정 자원이 1개 이상 있어야」 만들 수 있어요 (자원은 쓰지 않아요)
+        const lackCost = Object.entries(def.cost || {}).filter(([k, n]) => (wallet[k] || 0) < n).map(([k]) => itemName(k));
+        const lackNeed = needs.filter(k => (country.inventory?.[k] || 0) < 1).map(k => itemName(k));
+        const why = busy ? '이 도시는 이번 턴에 이미 만들었어요' : S.game?.paused ? '잠깐 멈춘 시간이에요'
+          : lackNeed.length ? '나라 재고에 ' + lackNeed.join('·') + '이(가) 있어야 해요 (무역으로 구해요)'
+          : lackCost.length ? '내 예산에 ' + lackCost.join('·') + '이(가) 부족해요' : '';
+        const locked = !!why || S.economyBusy;
+        const needText = [costText(def.cost), needs.length ? '나라 재고에 ' + needs.map(k => itemName(k) + ' 1개').join('·') + ' 있어야 함 (쓰지 않음)' : '']
+          .filter(Boolean).join(' / ') || '—';
         return h('tr', {},
           h('td', {}, def.name), h('td', {}, def.atk ?? '—'),
-          h('td', {}, W.MOVES_OF(kind)), h('td', {}, costText(def.cost)),
-          h('td', {}, h('button', { disabled: locked || null,
+          h('td', {}, W.MOVES_OF(kind)), h('td', {}, needText),
+          h('td', {}, h('button', { disabled: locked || null, title: why || null,
             onclick: () => economyAction('war_produce', { p_city: city.id, p_kind: kind }, role + '_build')
-          }, locked ? '🔒 만들기' : '만들기')));
+          }, locked ? '🔒 만들기' : '만들기'), why ? h('div', { class: 'muted', style: { fontSize: '12px' } }, why) : null));
       }))));
   }
   function renderBudget(body) {
