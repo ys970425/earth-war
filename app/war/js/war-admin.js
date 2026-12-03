@@ -190,6 +190,36 @@
         window.open(u.href, '_blank', 'noopener');
       } }, '전자칠판 열기'),
       h('small', { class: 'muted' }, '새 탭에서 열려요. 전자칠판(TV)으로 그 탭을 옮겨 띄워 주세요.')));
+    // 병력 삭제 (교사): 나라별 병력 목록에서 골라 지워요. 서버에 war_admin_units / war_admin_delete_unit 설치가 필요해요
+    const unitBox = h('div', { class: 'muted', id: 'unit-del-box' }, '「병력 목록 불러오기」를 누르면 나라별 병력이 나와요.');
+    async function loadUnits() {
+      unitBox.textContent = '불러오는 중…';
+      let list;
+      try { list = (await WarAPI.rpc('war_admin_units')).units || []; }
+      catch (e) { unitBox.textContent = /does not exist|Could not find/i.test(e.message) ? '서버에 병력 삭제 기능이 아직 설치되지 않았어요 (SQL Editor에서 설치 파일을 Run 해 주세요).' : e.message; return; }
+      unitBox.innerHTML = '';
+      if (!list.length) { unitBox.textContent = '병력이 없어요.'; return; }
+      const U = (window.WAR_RULES && window.WAR_RULES.UNITS) || {};
+      const byC = {};
+      list.forEach(u => { (byC[u.country] ||= { name: u.country_name || (u.country + '번 나라'), list: [] }).list.push(u); });
+      Object.values(byC).forEach(g => {
+        unitBox.append(h('div', { class: 'panel-title' }, g.name, h('small', {}, ' 병력 ' + g.list.length + '개')));
+        const row = h('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px' });
+        g.list.forEach(u => {
+          const name = (U[u.kind] && U[u.kind].name) || u.kind;
+          row.append(h('button', { class: 'danger', title: '체력 ' + u.hp + ' · 칸 ' + (u.tile ?? '-'), onclick: async () => {
+            if (!confirm(g.name + '의 「' + name + '」(' + u.id + '번, 체력 ' + u.hp + ')을 지울까요? 되돌릴 수 없어요.')) return;
+            try { await WarAPI.rpc('war_admin_delete_unit', { p_unit: u.id }); { const an = document.getElementById('admin-note'); if (an) an.textContent = g.name + ' ' + name + '을(를) 지웠어요'; } loadUnits(); }
+            catch (e) { alert(e.message); }
+          } }, name + ' #' + u.id + ' (' + u.hp + ') ✕'));
+        });
+        unitBox.append(row);
+      });
+    }
+    page.append(h('div', { class: 'panel' }, h('div', { class: 'panel-title' }, '병력 삭제',
+      h('small', {}, '잘못 만들었거나 끼어서 움직이지 않는 병력을 지워요')),
+      h('div', { class: 'row' }, h('button', { class: 'primary', onclick: loadUnits }, '병력 목록 불러오기')),
+      unitBox));
     // 가져오기
     const result = h('div', { class: 'muted', id: 'import-result' }, '아직 가져오지 않았어요.');
     page.append(h('div', { class: 'panel' }, h('div', { class: 'panel-title' }, '무역 게임에서 가져오기',
