@@ -38,7 +38,13 @@
   background: rgba(10,12,18,.82); border: 2px solid rgba(255,209,128,.6); border-radius: 8px; padding: 4px 10px; }
 
 /* 오른쪽: 나라별 카드 */
-.wb-cards { grid-area: cards; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
+.wb-cards { grid-area: cards; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; overflow-x: hidden; min-height: 0;
+  scrollbar-width: thick; scrollbar-color: rgba(226,184,92,.8) rgba(255,255,255,.08); padding-right: 4px; }
+/* 나라가 많아 칸을 넘치면 스크롤로 내려서 나머지 나라를 본다 (전자칠판에서 손가락으로 끌어도 됨) */
+.wb-cards::-webkit-scrollbar { width: 14px; }
+.wb-cards::-webkit-scrollbar-thumb { background: rgba(226,184,92,.8); border-radius: 7px; }
+.wb-cards::-webkit-scrollbar-track { background: rgba(255,255,255,.08); }
+.wb-cards > * { flex-shrink: 0; }
 .wb-cards h2 { margin: 0; font-size: 24px; color: var(--wb-gold); font-family: 'Black Han Sans', sans-serif; }
 .wb-card { display: grid; grid-template-columns: 64px 1fr; gap: 4px 12px; align-items: center;
   background: var(--wb-panel); border: 3px solid var(--c, #888); border-radius: 12px; padding: 6px 12px; }
