@@ -774,10 +774,15 @@
           } }, war ? '평화 제안' : '선전포고')));
     }
     body.append(h('div', { class: 'panel-title' }, '받은 제안'));
-    for (const o of S.poll?.offers || []) if (o.to_c === mine)
+    // 무역 제안은 「무역」 탭에서 따로 받아요. 여기에 섞이면 「평화 제안」으로 잘못 보이고 수락이 막혔어요
+    const dipOffers = (S.poll?.offers || []).filter(o => o.to_c === mine && (o.kind === 'ally' || o.kind === 'peace'));
+    for (const o of dipOffers)
       body.append(h('div', { class: 'row' },
         name(o.from_c) + (o.kind === 'ally' ? ' 동맹 제안' : ' 평화 제안'),
         h('button', { class: 'small', onclick: () => diplomacyAction('war_accept_offer', { p_offer: o.id }) }, '수락')));
+    if (!dipOffers.length) body.append(h('p', { class: 'muted' }, '받은 동맹·평화 제안이 없어요.'));
+    const tradeN = (S.poll?.offers || []).filter(o => o.to_c === mine && o.kind === 'trade').length;
+    if (tradeN) body.append(h('p', { class: 'muted' }, '받은 무역 제안 ' + tradeN + '건은 「무역」 탭에서 수락해요.'));
   }
   function diplomacyAction(fn, args) { return act(fn, args); }
   function renderTrade(body) {
